@@ -10,13 +10,32 @@ pipeline {
   }
 
   environment {
-    AWS_REGION = 'ap-south-1'
-    CLUSTER    = 'finflow-eks'
-    NAMESPACE  = 'finflow-dev'
-    APP_JOB    = 'finflow-app'   // <-- must match the name of your app pipeline job in Jenkins
+    AWS_REGION      = 'ap-south-1'
+    CLUSTER         = 'finflow-eks'
+    NAMESPACE       = 'finflow-dev'
+    APP_JOB         = 'finflow-app'                   // must match your app pipeline job name
+    TF_STATE_BUCKET = 'finflow-tfstate-neerajbalodi'  // must match backend.tf
   }
 
   stages {
+    // ---------- always: make sure the Terraform state bucket exists ----------
+    stage('Bootstrap State Bucket') {
+      steps {
+        sh '''
+          if aws s3api head-bucket --bucket "$TF_STATE_BUCKET" 2>/dev/null; then
+            echo "state bucket $TF_STATE_BUCKET already exists"
+          else
+            echo "creating state bucket $TF_STATE_BUCKET"
+            aws s3api create-bucket --bucket "$TF_STATE_BUCKET" \
+              --region "$AWS_REGION" \
+              --create-bucket-configuration LocationConstraint="$AWS_REGION"
+            aws s3api put-bucket-versioning --bucket "$TF_STATE_BUCKET" \
+              --versioning-configuration Status=Enabled
+          fi
+        '''
+      }
+    }
+
     // ---------- CREATE ----------
     stage('Terraform Apply') {
       when { expression { !params.DESTROY } }
@@ -31,9 +50,6 @@ pipeline {
     stage('Configure kubectl') {
       when { expression { !params.DESTROY } }
       steps {
-        // The IAM principal that runs `terraform apply` becomes cluster admin
-        // (enable_cluster_creator_admin_permissions = true), so this same Jenkins
-        // role can now talk to the cluster.
         sh 'aws eks update-kubeconfig --region $AWS_REGION --name $CLUSTER'
       }
     }
@@ -48,7 +64,6 @@ pipeline {
     stage('Trigger App Pipeline') {
       when { expression { !params.DESTROY } }
       steps {
-        // Infra is ready -> kick off the build/push/deploy pipeline.
         build job: "${APP_JOB}", wait: false
       }
     }
@@ -57,8 +72,6 @@ pipeline {
     stage('Destroy Infrastructure') {
       when { expression { params.DESTROY } }
       steps {
-        // Remove LoadBalancer Services first - their ELBs hold ENIs that block the
-        // VPC delete. All best-effort so a partial environment still tears down.
         sh 'aws eks update-kubeconfig --region $AWS_REGION --name $CLUSTER || true'
         sh 'kubectl -n $NAMESPACE delete svc --all --ignore-not-found || true'
         sh 'helm -n $NAMESPACE uninstall finflow || true'
