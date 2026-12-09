@@ -1,6 +1,14 @@
 pipeline {
   agent any
 
+  parameters {
+    booleanParam(
+      name: 'DESTROY',
+      defaultValue: false,
+      description: 'Tick to TEAR DOWN FinFlow and its AWS infrastructure instead of building and deploying.'
+    )
+  }
+
   environment {
     AWS_REGION   = 'ap-south-1'
     CLUSTER      = 'finflow-eks'
@@ -13,18 +21,21 @@ pipeline {
 
   stages {
     stage('Build & Test') {
+      when { expression { !params.DESTROY } }
       steps {
         sh 'mvn -B clean package'
       }
     }
 
     stage('Login to ECR') {
+      when { expression { !params.DESTROY } }
       steps {
         sh 'aws ecr get-login-password --region $AWS_REGION | docker login --username AWS --password-stdin $ECR_REGISTRY'
       }
     }
 
     stage('Build & Push Images') {
+      when { expression { !params.DESTROY } }
       steps {
         sh '''
           for svc in $SERVICES; do
@@ -36,6 +47,7 @@ pipeline {
     }
 
     stage('Deploy to EKS') {
+      when { expression { !params.DESTROY } }
       steps {
         sh 'aws eks update-kubeconfig --region $AWS_REGION --name $CLUSTER'
         sh 'helm dependency update helm/umbrella'
@@ -49,6 +61,25 @@ pipeline {
             -f helm/umbrella/values.yaml \
             -f helm/umbrella/values-dev.yaml \
             $SET_ARGS
+        '''
+      }
+    }
+
+    stage('Destroy') {
+      when { expression { params.DESTROY } }
+      steps {
+        // Delete LoadBalancer Services first - their AWS ELBs hold ENIs in the VPC
+        // and block `terraform destroy` if left in place. Everything is best-effort
+        // (|| true) so a partially-gone environment still tears down cleanly.
+        sh 'aws eks update-kubeconfig --region $AWS_REGION --name $CLUSTER || true'
+        sh 'kubectl -n $NAMESPACE delete svc --all --ignore-not-found || true'
+        sh 'helm -n $NAMESPACE uninstall finflow || true'
+        sh 'kubectl -n monitoring delete svc --all --ignore-not-found || true'
+        sh 'helm -n monitoring uninstall kube-prometheus-stack loki tempo || true'
+        sh '''
+          cd infra/terraform
+          terraform init -input=false
+          terraform destroy -auto-approve
         '''
       }
     }
