@@ -23,7 +23,17 @@ pipeline {
     stage('Build & Test') {
       when { expression { !params.DESTROY } }
       steps {
-        sh 'mvn -B clean package'
+        // Maven runs inside a container so the agent needs no local Maven/JDK -
+        // only Docker (which it already needs to build images). .m2 is cached
+        // across runs. Jars land in each module's target/ in the workspace.
+        sh '''
+          docker run --rm \
+            -v "$PWD":/src \
+            -v "$HOME/.m2":/root/.m2 \
+            -w /src \
+            maven:3.9-eclipse-temurin-21 \
+            mvn -B clean package
+        '''
       }
     }
 
@@ -68,7 +78,6 @@ pipeline {
     stage('Undeploy App') {
       when { expression { params.DESTROY } }
       steps {
-        // Removes only the app; leaves the cluster and data stores running.
         sh 'aws eks update-kubeconfig --region $AWS_REGION --name $CLUSTER || true'
         sh 'kubectl -n $NAMESPACE delete svc --all --ignore-not-found || true'
         sh 'helm -n $NAMESPACE uninstall finflow || true'
