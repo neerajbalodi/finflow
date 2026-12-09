@@ -1,0 +1,33 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      routes:
+        - id: account-service
+          uri: ${ACCOUNT_SERVICE_URI:http://localhost:8081}
+          predicates:
+            - Path=/api/accounts/**
+        - id: transfer-service
+          uri: ${TRANSFER_SERVICE_URI:http://localhost:8086}
+          predicates:
+            - Path=/api/transfers/**
+        - id: ledger-service
+          uri: ${LEDGER_SERVICE_URI:http://localhost:8087}
+          predicates:
+            - Path=/api/ledger/**
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # lazy JWKS lookup, so the gateway starts even if Keycloak isn't up yet
+          jwk-set-uri: ${KEYCLOAK_JWKS:http://localhost:8180/realms/finflow/protocol/openid-connect/certs}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus

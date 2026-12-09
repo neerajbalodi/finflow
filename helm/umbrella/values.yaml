@@ -1,0 +1,85 @@
+# Per-service configuration. Image repository/tag are overridden by CI
+# (--set <service>.image.repository=<ecr>/... --set <service>.image.tag=<sha>).
+#
+# Data stores (postgres, kafka, keycloak) are assumed to be reachable in-cluster
+# under those DNS names - deploy them first (see README) or point these at RDS/MSK.
+
+api-gateway:
+  image:
+    repository: finflow/api-gateway
+    tag: latest
+  containerPort: 8080
+  service:
+    type: LoadBalancer
+    port: 8080
+  env:
+    ACCOUNT_SERVICE_URI: http://account-service:8081
+    TRANSFER_SERVICE_URI: http://transfer-service:8086
+    LEDGER_SERVICE_URI: http://ledger-service:8087
+    KEYCLOAK_JWKS: http://keycloak:8080/realms/finflow/protocol/openid-connect/certs
+
+account-service:
+  image:
+    repository: finflow/account-service
+    tag: latest
+  containerPort: 8081
+  service:
+    port: 8081
+  env:
+    DB_URL: jdbc:postgresql://postgres:5432/finflow_account
+    DB_USER: finflow
+    DB_PASSWORD: finflow
+    KAFKA_BOOTSTRAP: kafka:9092
+
+transfer-service:
+  image:
+    repository: finflow/transfer-service
+    tag: latest
+  containerPort: 8086
+  service:
+    port: 8086
+  env:
+    DB_URL: jdbc:postgresql://postgres:5432/finflow_transfer
+    DB_USER: finflow
+    DB_PASSWORD: finflow
+    KAFKA_BOOTSTRAP: kafka:9092
+    ACCOUNT_SERVICE_URL: http://account-service:8081
+    LEDGER_SERVICE_URL: http://ledger-service:8087
+
+ledger-service:
+  image:
+    repository: finflow/ledger-service
+    tag: latest
+  containerPort: 8087
+  service:
+    port: 8087
+  env:
+    DB_URL: jdbc:postgresql://postgres:5432/finflow_ledger
+    DB_USER: finflow
+    DB_PASSWORD: finflow
+
+fraud-service:
+  image:
+    repository: finflow/fraud-service
+    tag: latest
+  containerPort: 8088
+  service:
+    port: 8088
+  env:
+    KAFKA_BOOTSTRAP: kafka:9092
+
+notification-service:
+  image:
+    repository: finflow/notification-service
+    tag: latest
+  containerPort: 8089
+  service:
+    port: 8089
+  env:
+    KAFKA_BOOTSTRAP: kafka:9092
+
+# Observability: turn tracing on for every service and point the OTel agent at Tempo.
+global:
+  tracing:
+    enabled: true
+    endpoint: "http://tempo.monitoring.svc.cluster.local:4317"

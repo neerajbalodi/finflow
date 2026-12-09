@@ -1,0 +1,35 @@
+# Vault in DEV mode: auto-unsealed, in-memory, root token "root".
+# TEACHING ONLY - never run dev mode in production.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vault
+  labels: { app: vault }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: vault }
+  template:
+    metadata:
+      labels: { app: vault }
+    spec:
+      containers:
+        - name: vault
+          image: hashicorp/vault:1.17
+          args: ["server", "-dev", "-dev-root-token-id=root", "-dev-listen-address=0.0.0.0:8200"]
+          ports:
+            - containerPort: 8200
+          securityContext:
+            capabilities:
+              add: ["IPC_LOCK"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vault
+  labels: { app: vault }
+spec:
+  selector: { app: vault }
+  ports:
+    - port: 8200
+      targetPort: 8200

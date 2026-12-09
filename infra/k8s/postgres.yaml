@@ -1,0 +1,57 @@
+# Postgres for FinFlow, in-cluster. Service name "postgres" matches the Helm
+# umbrella's DB_URL wiring (postgres:5432). The init script creates the two extra
+# databases; finflow_account comes from POSTGRES_DB.
+# Dev-grade: emptyDir storage (data is lost if the pod restarts). For durable
+# storage, swap in a PersistentVolumeClaim (requires the EBS CSI driver on EKS).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+  labels: { app: postgres }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: postgres }
+  template:
+    metadata:
+      labels: { app: postgres }
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16
+          env:
+            - name: POSTGRES_USER
+              value: finflow
+            - name: POSTGRES_PASSWORD
+              value: finflow
+            - name: POSTGRES_DB
+              value: finflow_account
+          ports:
+            - containerPort: 5432
+          volumeMounts:
+            - name: initdb
+              mountPath: /docker-entrypoint-initdb.d
+            - name: data
+              mountPath: /var/lib/postgresql/data
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U finflow"]
+            initialDelaySeconds: 10
+            periodSeconds: 5
+      volumes:
+        - name: initdb
+          configMap:
+            name: postgres-init
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  labels: { app: postgres }
+spec:
+  selector: { app: postgres }
+  ports:
+    - port: 5432
+      targetPort: 5432

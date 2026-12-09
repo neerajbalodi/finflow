@@ -1,0 +1,47 @@
+# Values for the kube-prometheus-stack Helm chart (Prometheus + Grafana + Alertmanager).
+#   helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+#   helm install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
+#     -n monitoring --create-namespace -f monitoring/kube-prometheus-stack-values.yaml
+
+prometheus:
+  prometheusSpec:
+    retention: 2d
+    resources:
+      requests: { cpu: 200m, memory: 512Mi }
+    # Scrape any pod carrying prometheus.io/scrape annotations (our services do).
+    additionalScrapeConfigs:
+      - job_name: 'finflow-pods'
+        kubernetes_sd_configs:
+          - role: pod
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+            action: keep
+            regex: "true"
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+            action: replace
+            target_label: __metrics_path__
+            regex: (.+)
+          - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
+            action: replace
+            regex: ([^:]+)(?::\d+)?;(\d+)
+            replacement: $1:$2
+            target_label: __address__
+          - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+            action: replace
+            target_label: service
+
+grafana:
+  adminPassword: admin123
+  service:
+    type: LoadBalancer
+  # Loki and Tempo added as datasources so logs and traces sit beside metrics.
+  additionalDataSources:
+    - name: Loki
+      type: loki
+      access: proxy
+      url: http://loki.monitoring.svc.cluster.local:3100
+    - name: Tempo
+      type: tempo
+      access: proxy
+      # Tempo serves its query API on 3200, NOT the 3100 OTLP/push port.
+      url: http://tempo.monitoring.svc.cluster.local:3200

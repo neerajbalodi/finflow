@@ -1,0 +1,56 @@
+pipeline {
+  agent any
+
+  environment {
+    AWS_REGION   = 'ap-south-1'
+    CLUSTER      = 'finflow-eks'
+    NAMESPACE    = 'finflow-dev'
+    ACCOUNT_ID   = sh(script: 'aws sts get-caller-identity --query Account --output text', returnStdout: true).trim()
+    ECR_REGISTRY = "${ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+    IMAGE_TAG    = sh(script: 'git rev-parse --short HEAD', returnStdout: true).trim()
+    SERVICES     = 'api-gateway account-service transfer-service ledger-service fraud-service notification-service'
+  }
+
+  stages {
+    stage('Build & Test') {
+      steps {
+        sh 'mvn -B clean package'
+      }
+    }
+
+    stage('Login to ECR') {
+      steps {
+        sh 'aws ecr get-login-password --region $AWS_REGION | docker login --username AWS --password-stdin $ECR_REGISTRY'
+      }
+    }
+
+    stage('Build & Push Images') {
+      steps {
+        sh '''
+          for svc in $SERVICES; do
+            docker build -t $ECR_REGISTRY/finflow/$svc:$IMAGE_TAG ./$svc
+            docker push  $ECR_REGISTRY/finflow/$svc:$IMAGE_TAG
+          done
+        '''
+      }
+    }
+
+    stage('Deploy to EKS') {
+      steps {
+        sh 'aws eks update-kubeconfig --region $AWS_REGION --name $CLUSTER'
+        sh 'helm dependency update helm/umbrella'
+        sh '''
+          SET_ARGS=""
+          for svc in $SERVICES; do
+            SET_ARGS="$SET_ARGS --set $svc.image.repository=$ECR_REGISTRY/finflow/$svc --set $svc.image.tag=$IMAGE_TAG"
+          done
+          helm upgrade --install finflow helm/umbrella \
+            -n $NAMESPACE --create-namespace \
+            -f helm/umbrella/values.yaml \
+            -f helm/umbrella/values-dev.yaml \
+            $SET_ARGS
+        '''
+      }
+    }
+  }
+}

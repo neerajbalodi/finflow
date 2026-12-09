@@ -1,0 +1,15 @@
+# Active only with: --spring.profiles.active=vault
+# Spring Cloud Vault fetches a short-lived DB username/password from Vault's
+# database engine and injects them as spring.datasource.* at startup.
+spring:
+  config:
+    import: "vault://"
+  cloud:
+    vault:
+      uri: ${VAULT_URI:http://vault:8200}
+      token: ${VAULT_TOKEN:root}
+      authentication: TOKEN
+      database:
+        enabled: true
+        backend: database
+        role: account-service

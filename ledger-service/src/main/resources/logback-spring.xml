@@ -1,0 +1,18 @@
+<configuration>
+  <!--
+    JSON logs to stdout. The OpenTelemetry agent injects trace_id / span_id into
+    the MDC, and LogstashEncoder includes MDC automatically - so every log line is
+    correlated to its trace. Loki/Promtail ships these to Grafana.
+  -->
+  <springProperty scope="context" name="appName" source="spring.application.name" defaultValue="finflow"/>
+
+  <appender name="JSON" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder class="net.logstash.logback.encoder.LogstashEncoder">
+      <customFields>{"service":"${appName}"}</customFields>
+    </encoder>
+  </appender>
+
+  <root level="INFO">
+    <appender-ref ref="JSON"/>
+  </root>
+</configuration>

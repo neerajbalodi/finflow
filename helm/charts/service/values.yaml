@@ -1,0 +1,38 @@
+# Defaults; the umbrella overrides these per service.
+replicaCount: 1
+
+image:
+  repository: ""        # e.g. <acct>.dkr.ecr.<region>.amazonaws.com/finflow/account-service
+  tag: latest
+  pullPolicy: IfNotPresent
+
+containerPort: 8080
+
+service:
+  type: ClusterIP
+  port: 8080
+
+# name: value pairs rendered as container env
+env: {}
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: 750m
+    memory: 768Mi
+
+health:
+  path: /actuator/health
+
+# Prometheus scrapes pods carrying these annotations (see monitoring/ values).
+metrics:
+  enabled: true
+  path: /actuator/prometheus
+
+# Tracing is controlled globally by the umbrella (global.tracing.*).
+global:
+  tracing:
+    enabled: false
+    endpoint: "http://tempo.monitoring.svc.cluster.local:4317"

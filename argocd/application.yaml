@@ -1,0 +1,31 @@
+# GitOps: ArgoCD watches this repo and keeps the cluster in sync with helm/umbrella.
+#   kubectl create namespace argocd
+#   kubectl apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+#   kubectl apply -f argocd/application.yaml
+#
+# Jenkins no longer deploys; it builds & pushes images and bumps the image tag in
+# Git. ArgoCD notices the commit and rolls it out. Rollback = git revert.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: finflow
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/neerajbalodi/finflow.git   # <-- set to your repo
+    targetRevision: main
+    path: helm/umbrella
+    helm:
+      valueFiles:
+        - values.yaml
+        - values-dev.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: finflow-dev
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

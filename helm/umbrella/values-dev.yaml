@@ -1,0 +1,14 @@
+# Dev overrides: one replica, modest resources. Layer on top of values.yaml:
+#   helm upgrade --install finflow helm/umbrella -f helm/umbrella/values-dev.yaml -n finflow-dev
+api-gateway:
+  replicaCount: 1
+account-service:
+  replicaCount: 1
+transfer-service:
+  replicaCount: 1
+ledger-service:
+  replicaCount: 1
+fraud-service:
+  replicaCount: 1
+notification-service:
+  replicaCount: 1
