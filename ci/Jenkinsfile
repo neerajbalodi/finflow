@@ -20,6 +20,19 @@ pipeline {
   }
 
   stages {
+    stage('Free Disk Space') {
+      when { expression { !params.DESTROY } }
+      steps {
+        // The agent's disk fills with old images and build cache between runs.
+        // Reclaim it before building. Safe: the Maven .m2 is a host bind-mount,
+        // not a Docker volume, so it is not touched.
+        sh 'df -h / || true'
+        sh 'docker system prune -af || true'
+        sh 'docker builder prune -af || true'
+        sh 'df -h / || true'
+      }
+    }
+
     stage('Build & Test') {
       when { expression { !params.DESTROY } }
       steps {
