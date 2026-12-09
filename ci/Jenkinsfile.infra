@@ -1,0 +1,74 @@
+pipeline {
+  agent any
+
+  parameters {
+    booleanParam(
+      name: 'DESTROY',
+      defaultValue: false,
+      description: 'Tick to DESTROY all FinFlow AWS infrastructure (terraform destroy) instead of creating it.'
+    )
+  }
+
+  environment {
+    AWS_REGION = 'ap-south-1'
+    CLUSTER    = 'finflow-eks'
+    NAMESPACE  = 'finflow-dev'
+    APP_JOB    = 'finflow-app'   // <-- must match the name of your app pipeline job in Jenkins
+  }
+
+  stages {
+    // ---------- CREATE ----------
+    stage('Terraform Apply') {
+      when { expression { !params.DESTROY } }
+      steps {
+        dir('infra/terraform') {
+          sh 'terraform init -input=false'
+          sh 'terraform apply -auto-approve'
+        }
+      }
+    }
+
+    stage('Configure kubectl') {
+      when { expression { !params.DESTROY } }
+      steps {
+        // The IAM principal that runs `terraform apply` becomes cluster admin
+        // (enable_cluster_creator_admin_permissions = true), so this same Jenkins
+        // role can now talk to the cluster.
+        sh 'aws eks update-kubeconfig --region $AWS_REGION --name $CLUSTER'
+      }
+    }
+
+    stage('Deploy Data Stores') {
+      when { expression { !params.DESTROY } }
+      steps {
+        sh 'bash infra/k8s/deploy-datastores.sh'
+      }
+    }
+
+    stage('Trigger App Pipeline') {
+      when { expression { !params.DESTROY } }
+      steps {
+        // Infra is ready -> kick off the build/push/deploy pipeline.
+        build job: "${APP_JOB}", wait: false
+      }
+    }
+
+    // ---------- DESTROY ----------
+    stage('Destroy Infrastructure') {
+      when { expression { params.DESTROY } }
+      steps {
+        // Remove LoadBalancer Services first - their ELBs hold ENIs that block the
+        // VPC delete. All best-effort so a partial environment still tears down.
+        sh 'aws eks update-kubeconfig --region $AWS_REGION --name $CLUSTER || true'
+        sh 'kubectl -n $NAMESPACE delete svc --all --ignore-not-found || true'
+        sh 'helm -n $NAMESPACE uninstall finflow || true'
+        sh 'kubectl -n monitoring delete svc --all --ignore-not-found || true'
+        sh 'helm -n monitoring uninstall kube-prometheus-stack loki tempo || true'
+        dir('infra/terraform') {
+          sh 'terraform init -input=false'
+          sh 'terraform destroy -auto-approve'
+        }
+      }
+    }
+  }
+}
