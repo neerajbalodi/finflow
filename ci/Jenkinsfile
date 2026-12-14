@@ -16,7 +16,7 @@ pipeline {
     ACCOUNT_ID   = sh(script: 'aws sts get-caller-identity --query Account --output text', returnStdout: true).trim()
     ECR_REGISTRY = "${ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
     IMAGE_TAG    = sh(script: 'git rev-parse --short HEAD', returnStdout: true).trim()
-    SERVICES     = 'api-gateway account-service transfer-service ledger-service fraud-service notification-service'
+    SERVICES     = 'api-gateway account-service transfer-service ledger-service fraud-service notification-service frontend'
   }
 
   stages {

@@ -6,6 +6,20 @@ spring:
     name: api-gateway
   cloud:
     gateway:
+      globalcors:
+        add-to-simple-url-handler-mapping: true
+        cors-configurations:
+          '[/**]':
+            allowedOriginPatterns:
+              - "*"
+            allowedMethods:
+              - GET
+              - POST
+              - PUT
+              - DELETE
+              - OPTIONS
+            allowedHeaders:
+              - "*"
       routes:
         - id: account-service
           uri: ${ACCOUNT_SERVICE_URI:http://localhost:8081}
@@ -19,11 +33,21 @@ spring:
           uri: ${LEDGER_SERVICE_URI:http://localhost:8087}
           predicates:
             - Path=/api/ledger/**
+        - id: keycloak
+          uri: ${KEYCLOAK_URI:http://localhost:8180}
+          predicates:
+            - Path=/realms/**,/resources/**
+          filters:
+            - RemoveResponseHeader=Access-Control-Allow-Origin
+            - RemoveResponseHeader=Access-Control-Allow-Credentials
+        - id: frontend
+          uri: ${FRONTEND_URI:http://localhost:8000}
+          predicates:
+            - Path=/,/index.html
   security:
     oauth2:
       resourceserver:
         jwt:
-          # lazy JWKS lookup, so the gateway starts even if Keycloak isn't up yet
           jwk-set-uri: ${KEYCLOAK_JWKS:http://localhost:8180/realms/finflow/protocol/openid-connect/certs}
 
 management:

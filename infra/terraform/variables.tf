@@ -52,5 +52,6 @@ variable "services" {
     "ledger-service",
     "fraud-service",
     "notification-service",
+    "frontend",
   ]
 }
