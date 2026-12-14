@@ -4,6 +4,9 @@ server:
 spring:
   application:
     name: account-service
+  cloud:
+    vault:
+      enabled: false   # off by default; the 'vault' profile turns it on
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/finflow_account}
     username: ${DB_USER:finflow}
