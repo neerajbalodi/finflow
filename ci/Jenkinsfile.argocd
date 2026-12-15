@@ -1,0 +1,106 @@
+pipeline {
+  agent any
+
+  parameters {
+    booleanParam(
+      name: 'DESTROY',
+      defaultValue: false,
+      description: 'Tick to REMOVE ArgoCD (delete the finflow Application, its LoadBalancer and the argocd namespace) instead of installing it.'
+    )
+  }
+
+  environment {
+    AWS_REGION = 'ap-south-1'
+    CLUSTER    = 'finflow-eks'
+    ARGOCD_NS  = 'argocd'
+    APP_NS     = 'finflow-dev'
+  }
+
+  stages {
+
+    // kubectl context for the EKS cluster (needed by both install and destroy)
+    stage('Configure kubectl') {
+      steps {
+        sh 'aws eks update-kubeconfig --region $AWS_REGION --name $CLUSTER'
+      }
+    }
+
+    // ---------- INSTALL ----------
+    stage('Install ArgoCD') {
+      when { expression { !params.DESTROY } }
+      steps {
+        sh '''
+          kubectl get namespace "$ARGOCD_NS" >/dev/null 2>&1 || kubectl create namespace "$ARGOCD_NS"
+          # server-side apply avoids the "annotations too long" error on Argo's big CRDs
+          kubectl apply --server-side=true --force-conflicts \
+            -n "$ARGOCD_NS" \
+            -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+          kubectl -n "$ARGOCD_NS" rollout status deploy/argocd-server --timeout=300s
+        '''
+      }
+    }
+
+    // give ArgoCD its own public URL, serving plain HTTP (no self-signed-cert wall for the class)
+    stage('Expose ArgoCD') {
+      when { expression { !params.DESTROY } }
+      steps {
+        sh '''
+          kubectl -n "$ARGOCD_NS" patch configmap argocd-cmd-params-cm --type merge \
+            -p '{"data":{"server.insecure":"true"}}'
+          kubectl -n "$ARGOCD_NS" patch svc argocd-server \
+            -p '{"spec":{"type":"LoadBalancer"}}'
+          kubectl -n "$ARGOCD_NS" rollout restart deploy/argocd-server
+          kubectl -n "$ARGOCD_NS" rollout status deploy/argocd-server --timeout=300s
+        '''
+      }
+    }
+
+    // point ArgoCD at the repo's helm/umbrella chart (GitOps source of truth)
+    stage('Register FinFlow Application') {
+      when { expression { !params.DESTROY } }
+      steps {
+        sh 'kubectl apply -f argocd/application.yaml'
+      }
+    }
+
+    // print the URL + admin password in the build log
+    stage('Show URL & Password') {
+      when { expression { !params.DESTROY } }
+      steps {
+        sh '''
+          echo "waiting for the ArgoCD load balancer to get an address..."
+          HOST=""
+          for i in $(seq 1 30); do
+            HOST=$(kubectl -n "$ARGOCD_NS" get svc argocd-server \
+                   -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null)
+            [ -n "$HOST" ] && break
+            sleep 10
+          done
+          echo "=================================================="
+          if [ -n "$HOST" ]; then
+            echo "ArgoCD UI:  http://$HOST/"
+          else
+            echo "LB hostname not ready yet. Check in a minute with:"
+            echo "  kubectl -n $ARGOCD_NS get svc argocd-server"
+          fi
+          echo "Username:   admin"
+          echo "Password:   $(kubectl -n "$ARGOCD_NS" get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d)"
+          echo "=================================================="
+        '''
+      }
+    }
+
+    // ---------- DESTROY ----------
+    // Deleting the Application does NOT remove the running app (application.yaml has no
+    // delete finalizer) - it just stops ArgoCD managing it. Services go first so the
+    // ELB is released before the namespace is torn down.
+    stage('Remove ArgoCD') {
+      when { expression { params.DESTROY } }
+      steps {
+        sh 'kubectl delete -f argocd/application.yaml --ignore-not-found || true'
+        sh 'kubectl -n "$ARGOCD_NS" delete svc --all --ignore-not-found || true'
+        sh 'kubectl delete namespace "$ARGOCD_NS" --ignore-not-found || true'
+      }
+    }
+  }
+}
