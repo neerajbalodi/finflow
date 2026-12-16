@@ -1,0 +1,37 @@
+# notification-service - image repository/tag are the GitOps source of truth (ArgoCD reads this).
+replicaCount: 1
+
+image:
+  repository: 654654250606.dkr.ecr.ap-south-1.amazonaws.com/finflow/notification-service
+  tag: 6b119e2
+  pullPolicy: IfNotPresent
+
+containerPort: 8089
+
+service:
+  type: ClusterIP
+  port: 8089
+
+health:
+  path: /actuator/health
+
+metrics:
+  enabled: true
+  path: /actuator/prometheus
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: 750m
+    memory: 768Mi
+
+# Distributed tracing (OTel agent -> Tempo). Harmless if Tempo isn't installed.
+global:
+  tracing:
+    enabled: true
+    endpoint: "http://tempo.monitoring.svc.cluster.local:4317"
+
+env:
+  KAFKA_BOOTSTRAP: "kafka:9092"

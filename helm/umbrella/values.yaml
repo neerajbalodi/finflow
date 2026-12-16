@@ -6,8 +6,8 @@
 
 api-gateway:
   image:
-    repository: finflow/api-gateway
-    tag: latest
+    repository: 654654250606.dkr.ecr.ap-south-1.amazonaws.com/finflow/api-gateway
+    tag: 6b119e2
   containerPort: 8080
   service:
     type: LoadBalancer
@@ -22,8 +22,8 @@ api-gateway:
 
 account-service:
   image:
-    repository: finflow/account-service
-    tag: latest
+    repository: 654654250606.dkr.ecr.ap-south-1.amazonaws.com/finflow/account-service
+    tag: 6b119e2
   containerPort: 8081
   service:
     port: 8081
@@ -35,8 +35,8 @@ account-service:
 
 transfer-service:
   image:
-    repository: finflow/transfer-service
-    tag: latest
+    repository: 654654250606.dkr.ecr.ap-south-1.amazonaws.com/finflow/transfer-service
+    tag: 6b119e2
   containerPort: 8086
   service:
     port: 8086
@@ -50,8 +50,8 @@ transfer-service:
 
 ledger-service:
   image:
-    repository: finflow/ledger-service
-    tag: latest
+    repository: 654654250606.dkr.ecr.ap-south-1.amazonaws.com/finflow/ledger-service
+    tag: 6b119e2
   containerPort: 8087
   service:
     port: 8087
@@ -62,8 +62,8 @@ ledger-service:
 
 fraud-service:
   image:
-    repository: finflow/fraud-service
-    tag: latest
+    repository: 654654250606.dkr.ecr.ap-south-1.amazonaws.com/finflow/fraud-service
+    tag: 6b119e2
   containerPort: 8088
   service:
     port: 8088
@@ -72,8 +72,8 @@ fraud-service:
 
 notification-service:
   image:
-    repository: finflow/notification-service
-    tag: latest
+    repository: 654654250606.dkr.ecr.ap-south-1.amazonaws.com/finflow/notification-service
+    tag: 6b119e2
   containerPort: 8089
   service:
     port: 8089
@@ -88,8 +88,8 @@ global:
 
 frontend:
   image:
-    repository: finflow/frontend
-    tag: latest
+    repository: 654654250606.dkr.ecr.ap-south-1.amazonaws.com/finflow/frontend
+    tag: 6b119e2
   containerPort: 8080
   service:
     port: 80

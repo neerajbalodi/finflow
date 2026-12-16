@@ -1,0 +1,6 @@
+apiVersion: v2
+name: ledger-service
+description: FinFlow ledger-service (standalone chart - one Deployment + Service)
+type: application
+version: 0.1.0
+appVersion: "0.0.1"

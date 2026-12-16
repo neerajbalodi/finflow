@@ -1,0 +1,24 @@
+# App-of-Apps: ArgoCD watches deploy/argocd/apps/ and creates one Application per service.
+# Apply this ONCE (the finflow-argocd pipeline does it); it spawns the per-service apps.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: finflow-root
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/neerajbalodi/finflow.git
+    targetRevision: main
+    path: deploy/argocd/apps
+    directory:
+      recurse: false
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

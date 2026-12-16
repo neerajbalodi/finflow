@@ -1,0 +1,42 @@
+# transfer-service - image repository/tag are the GitOps source of truth (ArgoCD reads this).
+replicaCount: 1
+
+image:
+  repository: 654654250606.dkr.ecr.ap-south-1.amazonaws.com/finflow/transfer-service
+  tag: 6b119e2
+  pullPolicy: IfNotPresent
+
+containerPort: 8086
+
+service:
+  type: ClusterIP
+  port: 8086
+
+health:
+  path: /actuator/health
+
+metrics:
+  enabled: true
+  path: /actuator/prometheus
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: 750m
+    memory: 768Mi
+
+# Distributed tracing (OTel agent -> Tempo). Harmless if Tempo isn't installed.
+global:
+  tracing:
+    enabled: true
+    endpoint: "http://tempo.monitoring.svc.cluster.local:4317"
+
+env:
+  DB_URL: "jdbc:postgresql://postgres:5432/finflow_transfer"
+  DB_USER: "finflow"
+  DB_PASSWORD: "finflow"
+  KAFKA_BOOTSTRAP: "kafka:9092"
+  ACCOUNT_SERVICE_URL: "http://account-service:8081"
+  LEDGER_SERVICE_URL: "http://ledger-service:8087"

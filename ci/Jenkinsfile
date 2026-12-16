@@ -70,7 +70,9 @@ pipeline {
     }
 
     stage('Deploy to EKS') {
-      when { expression { !params.DESTROY } }
+      // Disabled: ArgoCD now owns deploys (GitOps via deploy/argocd/).
+      // Jenkins only builds & pushes images. Re-enable only for a manual helm deploy.
+      when { expression { false } }
       steps {
         sh 'aws eks update-kubeconfig --region $AWS_REGION --name $CLUSTER'
         sh 'helm dependency update helm/umbrella'

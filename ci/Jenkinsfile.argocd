@@ -59,7 +59,9 @@ pipeline {
     stage('Register FinFlow Application') {
       when { expression { !params.DESTROY } }
       steps {
-        sh 'kubectl apply -f argocd/application.yaml'
+        // retire the legacy umbrella app (if present) so it doesn't fight the per-service apps
+        sh 'kubectl -n "$ARGOCD_NS" delete application finflow --ignore-not-found || true'
+        sh 'kubectl apply -f deploy/argocd/root.yaml'
       }
     }
 
@@ -97,7 +99,8 @@ pipeline {
     stage('Remove ArgoCD') {
       when { expression { params.DESTROY } }
       steps {
-        sh 'kubectl delete -f argocd/application.yaml --ignore-not-found || true'
+        sh 'kubectl -n "$ARGOCD_NS" delete -f deploy/argocd/apps/ --ignore-not-found || true'
+        sh 'kubectl delete -f deploy/argocd/root.yaml --ignore-not-found || true'
         sh 'kubectl -n "$ARGOCD_NS" delete svc --all --ignore-not-found || true'
         sh 'kubectl delete namespace "$ARGOCD_NS" --ignore-not-found || true'
       }
