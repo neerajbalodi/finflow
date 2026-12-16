@@ -63,7 +63,9 @@ pipeline {
         sh '''
           for svc in $SERVICES; do
             docker build -t $ECR_REGISTRY/finflow/$svc:$IMAGE_TAG ./$svc
-            docker push  $ECR_REGISTRY/finflow/$svc:$IMAGE_TAG
+            docker tag  $ECR_REGISTRY/finflow/$svc:$IMAGE_TAG $ECR_REGISTRY/finflow/$svc:latest
+            docker push $ECR_REGISTRY/finflow/$svc:$IMAGE_TAG
+            docker push $ECR_REGISTRY/finflow/$svc:latest
           done
         '''
       }

@@ -3,8 +3,8 @@ replicaCount: 1
 
 image:
   repository: 654654250606.dkr.ecr.ap-south-1.amazonaws.com/finflow/api-gateway
-  tag: 6b119e2
-  pullPolicy: IfNotPresent
+  tag: latest
+  pullPolicy: Always
 
 containerPort: 8080
 
