@@ -1,0 +1,110 @@
+pipeline {
+  agent any
+
+  parameters {
+    booleanParam(
+      name: 'DESTROY',
+      defaultValue: false,
+      description: 'Tick to REMOVE the monitoring stack (Prometheus, Grafana, Loki, Tempo) instead of installing it.'
+    )
+  }
+
+  environment {
+    AWS_REGION = 'ap-south-1'
+    CLUSTER    = 'finflow-eks'
+    MON_NS     = 'monitoring'
+  }
+
+  stages {
+    stage('Configure kubectl') {
+      steps {
+        sh 'aws eks update-kubeconfig --region $AWS_REGION --name $CLUSTER'
+      }
+    }
+
+    // ---------- INSTALL ----------
+    stage('Add Helm repos') {
+      when { expression { !params.DESTROY } }
+      steps {
+        sh '''
+          helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+          helm repo add grafana https://grafana.github.io/helm-charts
+          helm repo update
+        '''
+      }
+    }
+
+    // Metrics + Grafana (uses the repo's values: pod scraping, Grafana LoadBalancer, Loki/Tempo datasources)
+    stage('Install Metrics + Grafana') {
+      when { expression { !params.DESTROY } }
+      steps {
+        sh '''
+          helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
+            -n $MON_NS --create-namespace \
+            -f monitoring/kube-prometheus-stack-values.yaml \
+            --wait --timeout 12m
+        '''
+      }
+    }
+
+    // Logs: Loki + Promtail (Promtail ships every pod's stdout to Loki)
+    stage('Install Logs (Loki + Promtail)') {
+      when { expression { !params.DESTROY } }
+      steps {
+        sh '''
+          helm upgrade --install loki grafana/loki-stack -n $MON_NS \
+            --set promtail.enabled=true --set loki.isDefault=false \
+            --wait --timeout 10m
+        '''
+      }
+    }
+
+    // Traces: Tempo (services already send OTLP to tempo.monitoring.svc.cluster.local:4317)
+    stage('Install Traces (Tempo)') {
+      when { expression { !params.DESTROY } }
+      steps {
+        sh '''
+          helm upgrade --install tempo grafana/tempo -n $MON_NS --wait --timeout 10m
+        '''
+      }
+    }
+
+    stage('Show Grafana URL & Password') {
+      when { expression { !params.DESTROY } }
+      steps {
+        sh '''
+          echo "waiting for the Grafana load balancer to get an address..."
+          HOST=""
+          for i in $(seq 1 30); do
+            HOST=$(kubectl -n $MON_NS get svc kube-prometheus-stack-grafana \
+                   -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null)
+            [ -n "$HOST" ] && break
+            sleep 10
+          done
+          echo "=================================================="
+          if [ -n "$HOST" ]; then
+            echo "Grafana:  http://$HOST/"
+          else
+            echo "LB not ready yet. Check: kubectl -n $MON_NS get svc kube-prometheus-stack-grafana"
+          fi
+          echo "Username: admin"
+          echo "Password: $(kubectl -n $MON_NS get secret kube-prometheus-stack-grafana -o jsonpath='{.data.admin-password}' | base64 -d)"
+          echo "=================================================="
+        '''
+      }
+    }
+
+    // ---------- DESTROY ----------
+    // Services (the Grafana LoadBalancer) go first so the ELB is released before uninstall.
+    stage('Remove Monitoring') {
+      when { expression { params.DESTROY } }
+      steps {
+        sh 'kubectl -n $MON_NS delete svc --all --ignore-not-found || true'
+        sh 'helm -n $MON_NS uninstall tempo || true'
+        sh 'helm -n $MON_NS uninstall loki || true'
+        sh 'helm -n $MON_NS uninstall kube-prometheus-stack || true'
+        sh 'kubectl delete namespace $MON_NS --ignore-not-found || true'
+      }
+    }
+  }
+}
