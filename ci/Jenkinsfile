@@ -17,16 +17,11 @@ pipeline {
     ECR_REGISTRY = "${ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
     IMAGE_TAG    = sh(script: 'git rev-parse --short HEAD', returnStdout: true).trim()
     SERVICES     = 'api-gateway account-service transfer-service ledger-service fraud-service notification-service frontend'
-    // GitOps loop guard: the tag-bump commit is marked [ci-bump]. When THIS build
-    // is on such a commit, skip build/push/bump so we don't rebuild in a loop.
-    IS_BUMP      = sh(script: "git log -1 --pretty=%B | grep -q '\\[ci-bump\\]' && echo yes || echo no", returnStdout: true).trim()
-    // Jenkins credential (username + GitHub PAT with repo write) used to push the bump commit.
-    GIT_REPO     = 'github.com/neerajbalodi/finflow.git'
   }
 
   stages {
     stage('Free Disk Space') {
-      when { expression { !params.DESTROY && env.IS_BUMP == 'no' } }
+      when { expression { !params.DESTROY } }
       steps {
         sh 'df -h / || true'
         sh 'docker system prune -af || true'
@@ -36,7 +31,7 @@ pipeline {
     }
 
     stage('Build & Test') {
-      when { expression { !params.DESTROY && env.IS_BUMP == 'no' } }
+      when { expression { !params.DESTROY } }
       steps {
         sh '''
           docker run --rm \
@@ -50,14 +45,15 @@ pipeline {
     }
 
     stage('Login to ECR') {
-      when { expression { !params.DESTROY && env.IS_BUMP == 'no' } }
+      when { expression { !params.DESTROY } }
       steps {
         sh 'aws ecr get-login-password --region $AWS_REGION | docker login --username AWS --password-stdin $ECR_REGISTRY'
       }
     }
 
+    // Build and push each image as :<sha> and the stable :latest that ArgoCD deploys.
     stage('Build & Push Images') {
-      when { expression { !params.DESTROY && env.IS_BUMP == 'no' } }
+      when { expression { !params.DESTROY } }
       steps {
         sh '''
           for svc in $SERVICES; do
@@ -70,30 +66,13 @@ pipeline {
       }
     }
 
-    // GitOps deploy: write the new image tag into each chart's values.yaml and push.
-    // ArgoCD sees the Git change and rolls out the new image. No helm, no kubectl.
-    stage('Bump image tags in Git') {
-      when { expression { !params.DESTROY && env.IS_BUMP == 'no' } }
+    // Deploys are owned by ArgoCD (GitOps via deploy/argocd/). The charts deploy :latest;
+    // after a build, roll it out with ArgoCD Refresh/Sync or:
+    //   kubectl -n finflow-dev rollout restart deploy/<svc>
+    stage('Deploy to EKS') {
+      when { expression { false } }
       steps {
-        withCredentials([usernamePassword(credentialsId: 'github-finflow',
-                                           usernameVariable: 'GIT_USER',
-                                           passwordVariable: 'GIT_TOKEN')]) {
-          sh '''
-            set -e
-            for svc in $SERVICES; do
-              sed -i "s|^  tag: .*|  tag: ${IMAGE_TAG}|" deploy/charts/$svc/values.yaml
-            done
-            git config user.email "jenkins@finflow.ci"
-            git config user.name  "finflow-ci"
-            git add deploy/charts/*/values.yaml
-            if git diff --cached --quiet; then
-              echo "image tags already at ${IMAGE_TAG}; nothing to commit"
-            else
-              git commit -m "ci: deploy ${IMAGE_TAG} [ci-bump]"
-              git push https://${GIT_USER}:${GIT_TOKEN}@${GIT_REPO} HEAD:main
-            fi
-          '''
-        }
+        echo 'Deploy is owned by ArgoCD - this stage is intentionally disabled.'
       }
     }
 
